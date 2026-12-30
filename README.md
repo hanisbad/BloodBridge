@@ -57,6 +57,33 @@ Reserve one key per user action before sending a write. If the reply is lost, co
 
 On the Windows side, edit `host/main.blood` to define allowed operations. See [how to implement and test a new handler](docs/DEVELOPERS.md#3-add-your-own-operation). The host runs with the user's privileges. Validate every request and keep executable paths, file destinations and authorization decisions under host control.
 
+## Benchmarks
+
+Reusing a connection cut the median time to save a 128-byte title from **91.3 ms to 5.6 ms** in Chrome. That's a **16.3× speedup** over starting a new host for each call. Both modes use BloodBridge 0.8.0 and browser native messaging.
+
+![Median response times in Chrome. Starting a new host versus reusing connect() took 86.4 versus 0.5 ms for ping, 91.3 versus 5.6 ms for a 128-byte save, and 92.7 versus 5.9 ms for an 8 KiB save.](docs/benchmarks/0.8.0-chrome-latency.svg)
+
+With a warm `connect()` port, the extension completed **2,900 pings per second** one at a time and **8,421** in groups of four. This short test measures message round trips without disk writes.
+
+![Warm ping throughput in Chrome. With one request at a time, createSession() reached 1,916 and connect() reached 2,900 pings per second. In groups of four they reached 4,324 and 8,421 respectively.](docs/benchmarks/0.8.0-chrome-throughput.svg)
+
+<details>
+<summary>Latency percentiles and test conditions</summary>
+
+| Operation | One-shot median | Warm `connect()` median | Warm `connect()` p95 |
+| --- | ---: | ---: | ---: |
+| Ping | 86.4 ms | 0.5 ms | 0.7 ms |
+| Save 128 B to disk | 91.3 ms | 5.6 ms | 8.5 ms |
+| Save 8 KiB to disk | 92.7 ms | 5.9 ms | 8.4 ms |
+
+The benchmark timed 100 calls per operation and mode across four fresh headless Chrome 159 profiles on one Windows x64 PC (Core i7-1165G7). Warm calls exclude the initial host launch and handshake. The harness verified each saved file and receipt after timing.
+
+Throughput uses 96 additional pings per client and group size, divided by total elapsed time. Both clients reuse an open port. Each group finishes before the next starts.
+
+</details>
+
+[Raw timings](docs/benchmarks/0.8.0-chrome.json) · [Chart generator](docs/benchmarks/charts.mjs) · To reproduce, [build from source](#build-from-source) and run `npm run benchmark -- --browser chrome`.
+
 ## Downloads
 
 | Asset | Intended use |

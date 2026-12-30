@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="250" viewBox="0 0 800 250" role="img">
+<title>Pings per second · BloodBridge 0.8.0 · Chrome 159</title>
+<rect width="800" height="250" rx="14" fill="#170f19"/>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="19" fill="#fff6ef">
+<text x="26" y="39" font-size="25" font-weight="700">Pings per second</text>
+<text x="774" y="38" text-anchor="end" fill="#e5bdc4">Higher is faster</text>
+<rect x="27" y="62" width="16" height="16" rx="3" fill="#ded4db"/>
+<text x="52" y="77">createSession()</text>
+<rect x="239" y="62" width="16" height="16" rx="3" fill="#ff5366"/>
+<text x="264" y="77">connect()</text>
+<text x="774" y="77" text-anchor="end" fill="#cfbdcb">Chrome 159 · v0.8.0</text>
+<path d="M26 97h748" stroke="#49313f"/>
+<text x="26" y="136" font-weight="600">One at a time</text>
+<rect x="180" y="110" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="110" width="109.68" height="14" fill="#ded4db"/>
+<text x="774" y="124" text-anchor="end" fill="#ded4db" font-weight="600">1,916</text>
+<rect x="180" y="135" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="135" width="166.01" height="14" fill="#ff5366"/>
+<text x="774" y="149" text-anchor="end" fill="#ff5366" font-weight="600">2,900</text>
+<path d="M26 162h748" stroke="#49313f"/>
+<text x="26" y="201" font-weight="600">Four at once</text>
+<rect x="180" y="175" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="175" width="247.51" height="14" fill="#ded4db"/>
+<text x="774" y="189" text-anchor="end" fill="#ded4db" font-weight="600">4,324</text>
+<rect x="180" y="200" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="200" width="482.00" height="14" fill="#ff5366"/>
+<text x="774" y="214" text-anchor="end" fill="#ff5366" font-weight="600">8,421</text>
+</g>
+</svg>

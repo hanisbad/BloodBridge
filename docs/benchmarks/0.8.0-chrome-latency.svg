@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="315" viewBox="0 0 800 315" role="img">
+<title>Median response time · BloodBridge 0.8.0 · Chrome 159</title>
+<rect width="800" height="315" rx="14" fill="#170f19"/>
+<g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="19" fill="#fff6ef">
+<text x="26" y="39" font-size="25" font-weight="700">Median response time</text>
+<text x="774" y="38" text-anchor="end" fill="#e5bdc4">Lower is faster</text>
+<rect x="27" y="62" width="16" height="16" rx="3" fill="#ded4db"/>
+<text x="52" y="77">New host per call</text>
+<rect x="239" y="62" width="16" height="16" rx="3" fill="#ff5366"/>
+<text x="264" y="77">Warm connect()</text>
+<text x="774" y="77" text-anchor="end" fill="#cfbdcb">Chrome 159 · v0.8.0</text>
+<path d="M26 97h748" stroke="#49313f"/>
+<text x="26" y="136" font-weight="600">Ping</text>
+<rect x="180" y="110" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="110" width="449.24" height="14" fill="#ded4db"/>
+<text x="774" y="124" text-anchor="end" fill="#ded4db" font-weight="600">86.4 ms</text>
+<rect x="180" y="135" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="135" width="2.60" height="14" fill="#ff5366"/>
+<text x="774" y="149" text-anchor="end" fill="#ff5366" font-weight="600">0.5 ms</text>
+<path d="M26 162h748" stroke="#49313f"/>
+<text x="26" y="201" font-weight="600">Save 128 B</text>
+<rect x="180" y="175" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="175" width="474.72" height="14" fill="#ded4db"/>
+<text x="774" y="189" text-anchor="end" fill="#ded4db" font-weight="600">91.3 ms</text>
+<rect x="180" y="200" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="200" width="29.12" height="14" fill="#ff5366"/>
+<text x="774" y="214" text-anchor="end" fill="#ff5366" font-weight="600">5.6 ms</text>
+<path d="M26 227h748" stroke="#49313f"/>
+<text x="26" y="266" font-weight="600">Save 8 KiB</text>
+<rect x="180" y="240" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="240" width="482.00" height="14" fill="#ded4db"/>
+<text x="774" y="254" text-anchor="end" fill="#ded4db" font-weight="600">92.7 ms</text>
+<rect x="180" y="265" width="482" height="14" fill="#35232f"/>
+<rect x="180" y="265" width="30.68" height="14" fill="#ff5366"/>
+<text x="774" y="279" text-anchor="end" fill="#ff5366" font-weight="600">5.9 ms</text>
+</g>
+</svg>
