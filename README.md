@@ -113,6 +113,8 @@ The build produces the SDK in `dist` and two optional example hosts. The default
 
 - [@hanisbad](https://github.com/hanisbad) created and maintains BloodBridge.
 - [OpenAI Codex](https://github.com/codex) helped write the benchmark documentation and generate the charts.
+- Gemini in [Google Antigravity](https://antigravity.google/) reviewed the browser handoff in [Blood Download Manager](https://github.com/hanisbad/Blood-Download-manager).
+- [Perplexity](https://www.perplexity.ai/) helped research Chromium native messaging performance and proposed experiments for large payloads.
 
 ## License
 
