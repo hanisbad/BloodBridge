@@ -109,6 +109,11 @@ The build produces the SDK in `dist` and two optional example hosts. The default
 - `npm run build:preview` packages the separate loopback example. [Preview tests and benchmark instructions](research/dual-port/README.md) describe the additional requirements.
 - [Client tests](packages/client/test) cover failure handling and type inference. The [glossary](GLOSSARY.md) explains action keys and receipts.
 
+## Contributors
+
+- [@hanisbad](https://github.com/hanisbad) created and maintains BloodBridge.
+- [OpenAI Codex](https://github.com/codex) helped write the benchmark documentation and generate the charts.
+
 ## License
 
 [MIT](LICENSE)
