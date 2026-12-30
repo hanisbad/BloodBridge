@@ -1,0 +1,57 @@
+:root {
+  color-scheme: light;
+  --ink: #241e21;
+  --muted: #665d61;
+  --accent: #b21d3d;
+  --edge: #ded9d9;
+  font: 14px/1.5 system-ui, sans-serif;
+  color: var(--ink);
+  background: #fcfaf9;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { width: 360px; margin: 0; }
+header { display: flex; align-items: center; gap: 9px; padding: 16px 20px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: 19px; letter-spacing: -.035em; }
+svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+header svg { width: 30px; height: 30px; stroke-width: 2.8; color: var(--accent); }
+
+[role="tablist"] { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--edge); }
+button, textarea, input { font: inherit; color: inherit; border: 0; border-radius: 9px; }
+button { cursor: pointer; font-weight: 600; }
+[role="tab"] {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px 0;
+  border-radius: 0;
+  color: var(--muted);
+  background: transparent;
+  font-size: 12px;
+}
+[role="tab"]:hover { background: #f3eeed; }
+[role="tab"][aria-selected="true"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[role="tab"]:focus-visible { outline-offset: -4px; }
+
+main { padding: 20px; }
+form, #compose, #reader { display: grid; gap: 12px; }
+.row { display: flex; align-items: center; justify-content: space-between; }
+.row button { font-size: 13px; background: transparent; color: var(--accent); padding: 4px 0; }
+.row button:hover { text-decoration: underline; }
+#position { font-size: 13px; color: var(--muted); }
+#saved-text { min-height: 98px; max-height: 260px; overflow: auto; overflow-wrap: anywhere;
+  white-space: pre-wrap; padding: 12px; border: 1px solid var(--edge); border-radius: 9px; background: white; }
+label, h2 { font-size: 16px; font-weight: 650; }
+textarea, input { width: 100%; min-width: 0; padding: 11px 13px; border: 1px solid var(--edge); background: #fff; }
+textarea { resize: none; }
+p, #status { font-size: 13px; color: var(--muted); }
+button[type="submit"], #retry { padding: 11px 14px; background: var(--accent); color: #fff; }
+button[type="submit"]:hover { background: #951833; }
+button:disabled { cursor: wait; opacity: .65; }
+#status:not(:empty) { margin-top: 15px; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 125px; overflow-y: auto; }
+#status[data-state="success"] { color: #185943; }
+#status[data-state="error"] { color: #9b263a; }
+#retry { background: transparent; color: var(--accent); padding-inline: 0; text-decoration: underline; }

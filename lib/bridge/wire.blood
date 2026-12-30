@@ -1,0 +1,185 @@
+namespace bridge
+
+pub const MAX_REQUEST: u64 = 4194304
+pub const MAX_REPLY: u64 = 1048576
+priv const MAX_BATCH: u64 = 32
+
+// Read exactly one binary frame. The browser keeps stdin open until we answer.
+@derive(Copy)
+@repr(C)
+pub struct Count { pub n: u32 = 0 }
+
+pub extern service Pipe {
+    fn std_handle(which: u32) -> u64 = "GetStdHandle"
+    fn read(file: u64, @ptr mut out: [u8], n: u32, mut used: Count, extra: u64) -> i32 = "ReadFile"
+    fn write(file: u64, @ptr data: [u8], n: u32, mut used: Count, extra: u64) -> i32 = "WriteFile"
+}
+
+priv fn read_exact(n: u64) -> Vec<u8> needs { Pipe } {
+    let file = Pipe.std_handle(0xfffffff6)
+    let data = Vec.filled<u8>(n, 0)
+    let at: u64 = 0
+    while at < n {
+        let got = Count {}
+        if Pipe.read(file, mut data.items.slice_mut(at, n), (n - at).to_u32(), mut got, 0) == 0 ||
+            got.n == 0 || got.n.to_u64() > n - at { return data.slice(0, at) }
+        at += got.n.to_u64()
+    }
+    data
+}
+
+priv fn frame_length(b: [u8]) -> u64 {
+    if b.len() != 4 || b[3] != 0 { return 0 }
+    let n = b[0].to_u64() + b[1].to_u64()*256 + b[2].to_u64()*65536
+    if n > MAX_REQUEST { return 0 }
+    n
+}
+
+priv fn write_frame(text: str) -> u8 needs { Pipe } {
+    if text.len() > MAX_REPLY { return 1 }
+    let bytes = std.bytes.Bytes.with_capacity(text.len()+4)
+    bytes.push_u32_le(text.len().to_u32())
+    bytes.push_str(text)
+    let file = Pipe.std_handle(0xfffffff5)
+    let at: u64 = 0
+    while at < bytes.len() {
+        let used = Count {}
+        if Pipe.write(file, bytes.view_of()[at..bytes.len()], (bytes.len()-at).to_u32(), mut used, 0) == 0 ||
+            used.n == 0 || used.n.to_u64() > bytes.len()-at { return 1 }
+        at += used.n.to_u64()
+    }
+    0
+}
+
+pub struct Host {
+    pub name: str
+    pub chromium: str
+    pub edge: str = ""
+    pub firefox: str
+}
+
+pub fn allowed(host: Host, args: Vec<str>) -> bool {
+    if args.len() < 1 || args.len() > 2 { return false }
+    let primary = !host.chromium.is_empty() && args[0] == "chrome-extension://${host.chromium}/"
+    let edge = !host.edge.is_empty() && args[0] == "chrome-extension://${host.edge}/"
+    if primary || edge {
+        if args.len() == 1 { return true }
+        let arg = args[1]
+        if !arg.starts_with("--parent-window=") || arg.len() <= 16 || arg.len() > 36 { return false }
+        for i in 16..arg.len() {
+            if !std.text.is_ascii_digit(arg.byte(i)) { return false }
+        }
+        return true
+    }
+    args.len() == 2 && !host.firefox.is_empty() && args[1] == host.firefox &&
+        std.text.ascii_lower_str(args[0].replace("/", "\\")).ends_with("\\${host.name}.json")
+}
+
+pub fn receive(host: Host) -> Option<Request> needs { Pipe, std.sys.Env } {
+    if !allowed(host, std.os.args()) { return .None }
+    read_request(read_exact(4))
+}
+
+priv fn read_request(header: [u8]) -> Option<Request> needs { Pipe } {
+    let n = frame_length(header)
+    if n == 0 { return .None }
+    let body = read_exact(n)
+    if body.len() != n { return .None }
+    parse(body.view_of())
+}
+
+priv fn bounded_reply(req: Request, reply: Reply) -> str {
+    let wire = encode_reply(req, reply)
+    if wire.len() > MAX_REPLY { return encode_reply(req, failure("too_large", "Reply exceeds one MiB")) }
+    wire
+}
+
+pub fn send(req: Request, reply: Reply) -> u8 needs { Pipe } {
+    write_frame(bounded_reply(req, reply))
+}
+
+// Dispatch in order. Split before the browser's reply limit so large replies
+// still work, including a single reply with no space for array brackets.
+priv fn serve_batch(items: Vec<Request>, compact: bool, handle: Request -> Reply from { handle }) -> u8 needs { Pipe } {
+    // A compact row omits the envelope and one copy of the 64-byte key.
+    // Reserve expansion room so mixing it with large errors still fits.
+    let limit = if compact { MAX_REPLY - 256 * items.len() } else { MAX_REPLY }
+    let frame = "["
+    for q in items {
+        let reply = handle(q)
+        let text = if compact && reply.ok && !reply.replayed && reply.error.code.is_empty() && reply.error.message.is_empty() {
+            let data = reply.data.encode()
+            if data.len() <= 4096 { "[\"${q.id}\",$data]" } else { bounded_reply(q, reply) }
+        } else { bounded_reply(q, reply) }
+        if frame.len() > 1 && frame.len()+text.len()+2 > limit {
+            frame.push("]")
+            if write_frame(frame) != 0 { return 1 }
+            frame = "["
+        }
+        if text.len()+2 > MAX_REPLY {
+            if write_frame(text) != 0 { return 1 }
+            continue
+        }
+        if frame.len() > 1 { frame.push(",") }
+        frame.push(text)
+    }
+    if frame.len() == 1 { return 0 }
+    frame.push("]")
+    write_frame(frame)
+}
+
+@derive(std.Json)
+priv struct SessionInfo { host: str, session: u64, batch: u64, compact: u64 }
+
+priv fn serve_group(body: [u8], handle: Request -> Reply from { handle }) -> u8 needs { Pipe } {
+    if body.len() > MAX_PACKET { return 2 }
+    // A leading string identifies the compact format. Legacy groups start with an object.
+    if body.len() > 1 && body[1] == 34 {
+        let parts = std.json.decode_bytes<Vec<str>>(body) ?? return 2
+        if parts.is_empty() { return 2 }
+        if parts[0] == "repeat" {
+            let .Some(q) = unpack_request(parts) else { return 2 }
+            if q.op == "bridge.session" { return 2 }
+            let reply = bounded_reply(q, handle(q))
+            if pack_reply(reply) is .Some(packet) { return write_frame(packet) }
+            return write_frame(reply)
+        }
+        if parts[0] != "empty" { return 2 }
+        let .Some(items) = empty_calls(parts) else { return 2 }
+        return serve_batch(items, true, handle)
+    }
+    let .Some(items) = parse_batch(body) else { return 2 }
+    serve_batch(items, false, handle)
+}
+
+// The first frame selects the transport. Existing one-shot callers keep stdin
+// open while waiting for process exit, so never read a second frame for them.
+pub fn serve(host: Host, handle: Request -> Reply from { handle }) -> u8 needs { Pipe, std.sys.Env } {
+    let .Some(first) = receive(host) else { return 2 }
+    serve_first(host, first, handle)
+}
+
+priv fn serve_first(host: Host, first: Request, handle: Request -> Reply from { handle }) -> u8 needs { Pipe } {
+    if first.op != "bridge.session" { return send(first, handle(first)) }
+    if first.payload.len() != 0 { return send(first, failure("bad_payload", "Expected an empty object")) }
+    let hello = success(SessionInfo { host: host.name.clone(), session: 1, batch: MAX_BATCH, compact: 1 })
+    if send(first, hello) != 0 { return 1 }
+    // The browser supplies caller identity once per process. Each subsequent
+    // frame still goes through the same size, token and payload checks.
+    loop {
+        let header = read_exact(4)
+        if header.is_empty() { return 0 }
+        let n = frame_length(header)
+        if n == 0 { return 2 }
+        let body = read_exact(n)
+        if body.len() != n { return 2 }
+        if body[0] == 91 {
+            let status = serve_group(body.view_of(), handle)
+            if status != 0 { return status }
+            continue
+        }
+        let .Some(q) = parse(body.view_of()) else { return 2 }
+        if q.op == "bridge.session" { return 2 }
+        if send(q, handle(q)) != 0 { return 1 }
+    }
+}

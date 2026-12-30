@@ -1,0 +1,8 @@
+Package {
+    name: "bridge"
+    version: "0.8.0"
+    ffi: Ffi {
+        symbols: ["GetStdHandle", "ReadFile", "WriteFile"]
+        windows: Link { libs: ["kernel32"] }
+    }
+}

@@ -1,0 +1,73 @@
+namespace bridge
+
+pub fn storage_error() -> Reply {
+    failure("storage_error", "Cannot use the local BloodBridge data folder")
+}
+
+// The root is configured by the local user, never taken from a request.
+// Only accept absolute local paths with no aliasing through reparse points.
+priv fn directory(path: str, create: bool) -> bool needs { std.sys.Fs } {
+    // Keep checking every path component, including those already present.
+    if (try std.sys.Fs.stat(path)) is .Ok(existing) { return existing.kind == .Dir }
+    if !create { return false }
+    let _ = std.sys.Fs.create_dir(path) ?? ()
+    let stat = std.sys.Fs.stat(path) ?? return false
+    stat.kind == .Dir
+}
+
+pub fn data_dir(app: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    locate_app(app, true)
+}
+
+priv fn locate_app(app: str, create: bool) -> str needs { std.sys.Env, std.sys.Fs } {
+    let local = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    let configured = std.sys.Env.var("BLOODBRIDGE_DATA_DIR") ?? ""
+    let base = if configured.is_empty() { std.path.join(local, "BloodBridge") } else { configured.clone() }
+    locate_at(base, app, create)
+}
+
+pub fn data_dir_at(base: str, app: str) -> str needs { std.sys.Fs } {
+    locate_at(base, app, true)
+}
+
+priv fn locate_at(base: str, app: str, create: bool) -> str needs { std.sys.Fs } {
+    if !token(app) { return "" }
+    let raw = base.replace("/", "\\")
+    let end = raw.len()
+    while end > 3 && raw.byte(end-1) == 92 { end -= 1 }
+    let path = raw[0..end].clone()
+    if path.len() < 4 || !std.text.is_ascii_alpha(path.byte(0)) || path[1..3] != ":\\" { return "" }
+    let root = path[0..2].clone()
+    for part in path[3..path.len()].clone().split("\\") {
+        if part.is_empty() { continue }
+        if part.ends_with(".") || part.ends_with(" ") || part.contains(":") { return "" }
+        root.push("\\")
+        root.push(part)
+        if !directory(root, create) { return "" }
+    }
+    root.push("\\")
+    root.push(app)
+    if !directory(root, create) || !directory("$root\\receipts", create) { return "" }
+    root
+}
+
+// Reserve a separate output directory. Never reuse a folder after its
+// receipt expires, even if the user supplies the old key again.
+pub fn reserve_output(root: str, key: str) -> Option<str> needs { std.sys.Fs } {
+    if root.is_empty() || !token(key) || !directory("$root\\files", true) { return .None }
+    let dir = "$root\\files\\k-$key"
+    std.sys.Fs.create_dir(dir) ?? return .None
+    .Some(dir)
+}
+
+pub fn read_small(path: str) -> Option<str> needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(path) ?? return .None
+    if s.kind != .File || s.len > MAX_REPLY { return .None }
+    .Some(std.sys.Fs.read_text(path) ?? return .None)
+}
+
+pub fn ping(name: str) -> Reply {
+    let data = std.json.object()
+    data.push("host", .Str { value: name.clone() })
+    Reply { ok: true, data: data.finish() }
+}

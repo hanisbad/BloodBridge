@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>BloodBridge</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M2 17Q7 17 9 6Q16 24 23 6Q25 17 30 17M9 6V27M23 6V27M2 22H30"/>
+    </svg>
+    <h1>BloodBridge</h1>
+  </header>
+
+  <div role="tablist" aria-label="Tools">
+    <button role="tab" id="tab-notes" aria-controls="notes" aria-selected="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 5Q4 3 6 3H18Q20 3 20 5V15L14 21H6Q4 21 4 19ZM14 21V15H20M8 8H16M8 12H13"/>
+      </svg>
+      Notes
+    </button>
+    <button role="tab" id="tab-download" aria-controls="downloads" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3V15M7 10L12 15L17 10M4 15V19Q4 21 6 21H18Q20 21 20 19V15"/>
+      </svg>
+      Download
+    </button>
+    <button role="tab" id="tab-capture" aria-controls="screenshots" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 8Q3 6 5 6H8L10 3H14L16 6H19Q21 6 21 8V18Q21 20 19 20H5Q3 20 3 18Z"/>
+        <circle cx="12" cy="13" r="4"/>
+      </svg>
+      Capture
+    </button>
+    <button role="tab" id="tab-ai" aria-controls="ai" aria-selected="false" tabindex="-1">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 6Q3 4 5 4H19Q21 4 21 6V15Q21 17 19 17H10L5 21V17Q3 17 3 15ZM8 9H16M8 12H13"/>
+      </svg>
+      Local AI
+    </button>
+  </div>
+
+  <main>
+    <form role="tabpanel" id="notes" aria-labelledby="tab-notes">
+      <div id="compose">
+        <div class="row">
+          <label for="note">New note</label>
+          <button type="button" id="browse">Saved notes</button>
+        </div>
+        <textarea id="note" rows="5" required placeholder="Write something to keep on this device…" autofocus></textarea>
+        <button id="save-note" type="submit">Save note</button>
+      </div>
+      <div id="reader" hidden>
+        <div class="row">
+          <h2>Saved notes</h2>
+          <button type="button" id="back">Back to draft</button>
+        </div>
+        <div id="saved-text" tabindex="0" aria-live="polite"></div>
+        <div class="row" id="navigation">
+          <button type="button" id="previous">Previous</button>
+          <span id="position" aria-live="polite"></span>
+          <button type="button" id="next">Next</button>
+        </div>
+      </div>
+    </form>
+    <form role="tabpanel" id="downloads" aria-labelledby="tab-download" hidden>
+      <label for="url">Direct file link</label>
+      <input type="url" id="url" placeholder="https://example.org/file.zip" required>
+      <p>BloodDM saves the file as download.bin in its own folder. Keep this popup open until it finishes.</p>
+      <button id="download" type="submit">Download with BloodDM</button>
+    </form>
+    <form role="tabpanel" id="screenshots" aria-labelledby="tab-capture" hidden>
+      <h2>Visible tab</h2>
+      <p>Save the visible area of this tab as a PNG on your device. Anything in view will be included.</p>
+      <button id="capture" type="submit">Save screenshot</button>
+    </form>
+    <form role="tabpanel" id="ai" aria-labelledby="tab-ai" hidden>
+      <label for="prompt">Ask your local model</label>
+      <textarea id="prompt" rows="4" required placeholder="Enter a prompt for Ollama…"></textarea>
+      <button id="ask" type="submit">Ask Ollama</button>
+    </form>
+    <div id="status" role="status" aria-live="polite" aria-atomic="true"></div>
+    <button id="retry" hidden>Retry same request</button>
+  </main>
+</body>
+</html>

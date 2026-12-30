@@ -1,0 +1,13 @@
+Package {
+    name: "demo"
+    entry: "demo.main"
+    deps: [Dep { name: "bridge", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["bb_download", "bb_png", "bb_ollama"]
+        windows: Link {
+            c_sources: ["windows.c"]
+            libs: ["winhttp", "kernel32"]
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
+    }
+}

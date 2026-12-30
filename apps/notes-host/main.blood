@@ -1,0 +1,8 @@
+namespace notes
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, bridge.Pipe } {
+        let host = bridge.Host { name: "org.bloodbridge.notes", chromium: "pakgiphfblacdgimaojhdbmedbojejmb", firefox: "bloodbridge@example.invalid" }
+        bridge.serve_app(host, "notes") { q => respond(q) }
+    }
+}

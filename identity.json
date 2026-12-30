@@ -1,0 +1,7 @@
+{
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtp6eqsNKPJXgRYiNjaTs53/ok0IdsnlxzXVY9aUB3cK9E2pYKvvdNUM6lgFR35kOSxIRTG6BANLkmYHZlZT55H68Y89HlFszkX2j9X5hCushAA40/RUaQs+IlsJ8dIhXFaSiKEhVS6HEfpliR+11kOfuGGbmeZbhxSRuetTXCXIYry/nK6AfgCt67htEl7MG5UHcvuez5en9Pk5hgFAHPqXY/fA7Pl0WfppyLN0BX9W4zsyk9cBfThq+XsRQwetMSNBy8uKJVskIxSDChHQJ56OzWNf0pZuKoXoj0xbBKEW42k+nEA+yxiIemfq0Qr2AqkOqpDfuLZra5BuP75ATLQIDAQAB",
+  "chromium": "pakgiphfblacdgimaojhdbmedbojejmb",
+  "firefox": "bloodbridge@example.invalid",
+  "demo": "org.bloodbridge.demo",
+  "notes": "org.bloodbridge.notes"
+}

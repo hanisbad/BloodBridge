@@ -1,0 +1,48 @@
+namespace bridge
+
+// Test-only sessions. All paths below reconstruct the same request. Only
+// handlers with a single text field and no side effects are eligible.
+priv struct Fields { op: str, id: str, key: str }
+
+priv fn request_text(move fields: Fields, move text: str) -> Option<Request> {
+    if text.len() > 131072 || (fields.op != "lab.echo" && fields.op != "lab.change") { return .None }
+    let payload = std.json.object()
+    payload.push("text", .Str { value: move text })
+    let q = Request { v: 1, op: fields.op.clone(), id: fields.id.clone(), idempotency_key: fields.key.clone(), payload: payload.finish() }
+    if !valid_request(q) { return .None }
+    .Some(q)
+}
+
+priv fn output_text(r: Reply) -> Option<view str> {
+    if !r.ok || r.replayed || !r.error.code.is_empty() || !r.error.message.is_empty() || r.data.len() != 1 { return .None }
+    let .Some(field) = r.data.get_view("text") else { return .None }
+    let .Some(text) = field.as_str_view() else { return .None }
+    if text.len() > 131072 { return .None }
+    .Some(text)
+}
+
+priv fn read_text(body: [u8], base64: bool) -> Option<Request> {
+    let fields = std.json.decode_bytes<Vec<str>>(body) ?? return .None
+    if fields.len() != 4 { return .None }
+    let header = Fields { op: fields[0].clone(), id: fields[1].clone(), key: fields[2].clone() }
+    if !base64 { return request_text(move header, fields[3].clone()) }
+    let data = std.enc.base64_decode_vec(fields[3], .Standard) ?? return .None
+    let text = std.text.from_utf8_slice(data.view_of()) ?? return .None
+    request_text(move header, move text)
+}
+
+priv fn text_loop(base64: bool, handle: Request -> Reply from { handle }) -> u8 needs { Pipe } {
+    loop {
+        let header = read_exact(4)
+        if header.is_empty() { return 0 }
+        let n = frame_length(header)
+        if n == 0 || n > MAX_REPLY { return 2 }
+        let body = read_exact(n)
+        if body.len() != n { return 2 }
+        let .Some(q) = read_text(body.view_of(), base64) else { return 2 }
+        let r = handle(q)
+        let .Some(text) = output_text(r) else { return 2 }
+        let encoded = if base64 { "\"${std.enc.base64_str(std.bytes.of_str(text), .Standard)}\"" } else { std.json.encode(text) }
+        if write_frame("[\"${q.id}\",\"${q.idempotency_key}\",$encoded]") != 0 { return 1 }
+    }
+}

@@ -1,0 +1,123 @@
+namespace bridge
+
+@derive(std.Json)
+priv struct Record {
+    fingerprint: str
+    result: Reply
+    key: str = ""
+    operation: str = ""
+    caller: str = ""
+}
+
+pub struct Ticket {
+    pub dir: str
+    priv fingerprint: str
+    priv key: str
+    priv operation: str
+    priv caller: str = ""
+}
+
+pub enum Claim {
+    New(Ticket)
+    Answer(Reply)
+}
+
+// Directory creation is the cross-process election. If a host dies before
+// persisting the receipt, never assume it died before performing the action.
+pub fn claim(root: str, q: Request) -> Claim needs { std.sys.Fs } {
+    if root.is_empty() || !token(q.idempotency_key) { return .Answer(storage_error()) }
+    let dir = "$root\\receipts\\k-${q.idempotency_key}"
+    let input = std.json.encode(q.op)
+    input.push(q.payload.encode())
+    let fingerprint = std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(input)))
+    let created = try std.sys.Fs.create_dir(dir)
+    if created.is_ok() { return .New(Ticket { dir, fingerprint, key: q.idempotency_key.clone(), operation: q.op.clone() }) }
+    let stat = std.sys.Fs.stat(dir) ?? return .Answer(storage_error())
+    if stat.kind != .Dir { return .Answer(storage_error()) }
+    let .Some(cached) = read_receipt(dir) else {
+        return .Answer(failure("pending", "No readable receipt. Check the result before retrying"))
+    }
+    if !cached.key.is_empty() && (cached.key != q.idempotency_key || cached.operation != q.op) {
+        return .Answer(failure("key_conflict", "This key belongs to another operation"))
+    }
+    if cached.fingerprint != fingerprint {
+        return .Answer(failure("key_conflict", "This key belongs to another operation or payload"))
+    }
+    let result = cached.result
+    result.replayed = true
+    .Answer(result)
+}
+
+pub fn finish(ticket: Ticket, reply: Reply) -> Reply needs { std.sys.Fs } {
+    let text = std.json.encode(Record {
+        fingerprint: ticket.fingerprint.clone(), result: reply.clone(),
+        key: ticket.key.clone(), operation: ticket.operation.clone(), caller: ticket.caller.clone()
+    })
+    let path = std.path.join(ticket.dir, "receipt.json")
+    if text.len() > MAX_REPLY || (try std.sys.Fs.write_atomic(path, std.bytes.of_str(text))).is_err() {
+        return failure("pending", "Could not persist the receipt. Check the local result before retrying")
+    }
+    reply.clone()
+}
+
+// Only the caller authenticated at process startup can check an outcome.
+// The Chromium window handle and Firefox manifest path can change across runs.
+priv fn origin() -> str needs { std.sys.Env } {
+    let args = std.os.args()
+    if args.is_empty() { return "" }
+    if args[0].starts_with("chrome-extension://") { return args[0].clone() }
+    if args.len() == 2 { return args[1].clone() }
+    ""
+}
+
+pub fn record(root: str, q: Request, perform: Ticket -> Reply from { perform }) -> Reply needs { std.sys.Env, std.sys.Fs } {
+    match claim(root, q) {
+        .Answer(answer) => answer
+        .New(ticket) => {
+            ticket.caller = origin()
+            finish(ticket, perform(ticket))
+        }
+    }
+}
+
+priv fn read_receipt(dir: str) -> Option<Record> needs { std.sys.Fs } {
+    let .Some(text) = read_small(std.path.join(dir, "receipt.json")) else { return .None }
+    let saved = std.json.decode<Record>(text) ?? return .None
+    if saved.fingerprint.len() != 64 { return .None }
+    for i in 0..64 {
+        let b = saved.fingerprint.byte(i)
+        if !std.text.is_ascii_digit(b) && !(b >= 97 && b <= 102) { return .None }
+    }
+    let result = saved.result
+    if result.replayed || !result.data.is_object() || result.ok != result.error.code.is_empty() { return .None }
+    .Some(saved)
+}
+
+@derive(std.Json)
+priv struct Outcome { state: str }
+
+priv fn outcome(app: str, operation: str, key: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    let root = locate_app(app, false)
+    if root.is_empty() || !token(key) { return "unconfirmed" }
+    let dir = "$root\\receipts\\k-$key"
+    if !directory(dir, false) { return "unconfirmed" }
+    let .Some(saved) = read_receipt(dir) else { return "unconfirmed" }
+    if saved.key != key || saved.operation != operation || saved.caller.is_empty() || saved.caller != origin() ||
+        saved.result.error.code == "pending" { return "unconfirmed" }
+    if saved.result.ok { "recorded_success" } else { "recorded_failure" }
+}
+
+// Opt-in hosts handle status outside application dispatch. A lookup never
+// claims a key, creates a directory or returns the stored reply.
+pub fn serve_app(host: Host, app: str, handle: Request -> Reply from { handle }) -> u8 needs { Pipe, std.sys.Env, std.sys.Fs } {
+    serve(host) { q =>
+        if q.op != "bridge.status" { handle(q) } else {
+            let operation = only_string(q, "operation")
+            if operation.is_empty() || operation.len() > 64 {
+                failure("bad_payload", "Expected one operation name")
+            } else {
+                success(Outcome { state: outcome(app, operation, q.idempotency_key) })
+            }
+        }
+    }
+}

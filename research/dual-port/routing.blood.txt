@@ -1,0 +1,35 @@
+namespace bridge
+
+pub extern service Lab {
+    fn read_native(@ptr mut data: [u8], len: u32) -> i32 = "bb_native_read"
+    fn write_native(@ptr data: [u8], len: u32) -> i32 = "bb_native_write"
+    fn start(@ptr mut tickets: [u8]) -> u32 = "bb_open"
+    fn close_local() = "bb_close"
+    fn accept_local(@ptr origin: [u8], len: u32, binary: i32) -> i32 = "bb_accept"
+    fn read_local(@ptr mut data: [u8], len: u32) -> i32 = "bb_read"
+    fn write_local(@ptr data: [u8], len: u32) -> i32 = "bb_send"
+    fn mark(stage: u32) = "bb_mark"
+}
+
+@derive(Copy)
+priv enum Route { Native, Socket, Binary, Split, Reverse, Bytes }
+
+pub fn serve_lab(host: Host, handle: Request -> Reply from { handle }) -> u8 needs { Pipe, Lab, std.sys.Env } {
+    let .Some(first) = receive(host) else { return 2 }
+    let op = first.op.clone()
+    if !op.starts_with("bridge.session.") { return serve_first(host, first, handle) }
+    if first.payload.len() != 0 { return send(first, failure("bad_payload", "Expected an empty object")) }
+    if op == "bridge.session.text" || op == "bridge.session.base64" || op == "bridge.session.string" {
+        let hello = success(SessionInfo { host: host.name.clone(), session: 1, batch: MAX_BATCH, compact: 1 })
+        if send(first, hello) != 0 { return 1 }
+        if op == "bridge.session.string" { return serve_strings(.Native, handle) }
+        return text_loop(op == "bridge.session.base64", handle)
+    }
+    let route: Route = if op == "bridge.session.socket" { .Socket }
+        else if op == "bridge.session.binary" { .Binary }
+        else if op == "bridge.session.split" { .Split }
+        else if op == "bridge.session.reverse" { .Reverse }
+        else if op == "bridge.session.bytes" { .Bytes }
+        else { return 2 }
+    local_session(host.name, first, route, handle)
+}

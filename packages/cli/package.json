@@ -1,0 +1,18 @@
+{
+  "name": "@bloodbridge/cli",
+  "version": "0.8.0",
+  "description": "Create, build and register a Windows native messaging host for your own browser extension",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "os": ["win32"],
+  "bin": { "bloodbridge": "cli.mjs" },
+  "files": [
+    "cli.mjs", "project.mjs", "receipts.mjs", "register.ps1", "client.js", "client.d.ts", "recovery.js", "recovery.d.ts",
+    "template/worker.js", "template/workspace.blood",
+    "icons/icon16.png", "icons/icon32.png", "icons/icon48.png", "icons/icon128.png",
+    "template/host/main.blood", "template/host/package.blood",
+    "bridge/package.blood", "bridge/message.blood", "bridge/bridge_tests.blood",
+    "bridge/compact.blood", "bridge/store.blood", "bridge/receipts.blood", "bridge/wire.blood"
+  ]
+}

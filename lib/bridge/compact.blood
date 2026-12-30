@@ -1,0 +1,64 @@
+namespace bridge
+
+// Only one ordinary request can be expanded. Check the decoded byte
+// count before allocating, then run the standard parser and validator.
+priv const MAX_PACKET: u64 = 262144
+
+priv fn unpack_request(parts: Vec<str>) -> Option<Request> {
+    if parts.len() != 5 || parts[1].is_empty() || parts[1].len() > 7 ||
+        parts[3].is_empty() || parts[3].len() > 16384 { return .None }
+    for i in 0..parts[1].len() {
+        if !std.text.is_ascii_digit(parts[1].byte(i)) { return .None }
+    }
+    let n = std.num.parse_u64(parts[1]) ?? return .None
+    if n < 2 || n > MAX_REQUEST { return .None }
+    let size = parts[2].len() + parts[3].len()*n + parts[4].len()
+    if size > MAX_REQUEST { return .None }
+    let raw = std.bytes.Bytes.with_capacity(size)
+    raw.push_str(parts[2])
+    raw.push_str(std.text.repeat(parts[3], n))
+    raw.push_str(parts[4])
+    parse(raw.view_of())
+}
+
+// Find the period near the middle and extend in both directions. Byte
+// comparisons allow arbitrary metadata and UTF-8 contents on either side.
+priv fn pack_reply(text: str) -> Option<str> {
+    let n = text.len()
+    if n < 16384 { return .None }
+    let start = text.floor_char_boundary(n/2)
+    let sample = text[start..text.floor_char_boundary(start+64)]
+    let window = text[start..text.floor_char_boundary(start+4096)]
+    let width = window.find_from(sample, 1) ?? return .None
+    let bytes: [u8] = text
+    let end = start+width
+    let step = width
+    while step*2 <= n { step *= 2 }
+    while step >= width {
+        if step <= start && bytes[start-step..start] == bytes[start-step+width..start+width] { start -= step }
+        if end+step <= n && bytes[end..end+step] == bytes[end-width..end+step-width] { end += step }
+        step /= 2
+    }
+    if end-start < n*3/4 || !text.is_char_boundary(start) ||
+        !text.is_char_boundary(start+width) || !text.is_char_boundary(end) { return .None }
+    let parts: Vec<str> = ["repeat", "${(end-start)/width}", text[0..start].clone(),
+        text[start..start+width].clone(), text[end..n].clone()]
+    let packet = std.json.encode(parts)
+    if packet.len() > MAX_PACKET || packet.len()*2 >= text.len() { return .None }
+    .Some(packet)
+}
+
+// Shorthand for a group of empty requests using each ID as its own key.
+// Rebuild each request and validate the entire group before dispatching.
+priv fn empty_calls(parts: Vec<str>) -> Option<Vec<Request>> {
+    if parts.len() < 4 || parts.len() > MAX_BATCH+2 || parts[1] == "bridge.session" { return .None }
+    let items: Vec<Request> = []
+    for i in 2..parts.len() {
+        for j in 2..i { if parts[j] == parts[i] { return .None } }
+        let q = Request { v: 1, id: parts[i].clone(), op: parts[1].clone(), idempotency_key: parts[i].clone(),
+            payload: std.json.object().finish() }
+        if !valid_request(q) { return .None }
+        items.push(move q)
+    }
+    .Some(items)
+}

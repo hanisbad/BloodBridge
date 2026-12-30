@@ -1,0 +1,108 @@
+namespace bridge
+
+@derive(std.Json)
+priv struct Endpoint { host: str, session: u64, port: u32, tickets: str }
+
+priv fn decode_socket(body: [u8], packed: bool) -> Option<Request> {
+    let a: u64 = 0
+    while a < body.len() && body[a] != 32 && a < 65 { a += 1 }
+    if a == 0 || a > 64 || a == body.len() { return .None }
+    let b = a+1
+    while b < body.len() && body[b] != 32 && b-a <= 65 { b += 1 }
+    if b-a > 65 || b == body.len() { return .None }
+    let c = b+1
+    while c < body.len() && body[c] != 32 && c-b <= 65 { c += 1 }
+    if c-b > 65 || c == body.len() || body.len()-c-1 > 131072 { return .None }
+    let op = std.bytes.to_str(body[0..a]) ?? return .None
+    let id = std.bytes.to_str(body[a+1..b]) ?? return .None
+    let key = std.bytes.to_str(body[b+1..c]) ?? return .None
+    if packed && body.len()-c-1 > 98304 { return .None }
+    let text = if packed { std.enc.base64_str(body[c+1..body.len()], .Standard) }
+        else { std.bytes.to_str(body[c+1..body.len()]) ?? return .None }
+    request_text(Fields { op, id, key }, move text)
+}
+
+priv fn local_session(name: str, first: Request, route: Route, handle: Request -> Reply from { handle }) -> u8 needs { Pipe, Lab, std.sys.Env } {
+    // receive already checked the caller. Loopback additionally requires a Chromium origin.
+    let args = std.os.args()
+    if !args[0].starts_with("chrome-extension://") { return 2 }
+    let origin = std.bytes.of_str(args[0][0..args[0].len()-1])
+    let secrets = Vec.filled<u8>(128, 0)
+    let port = Lab.start(mut secrets.items.slice_mut(0,128))
+    if port == 0 { return 1 }
+    defer { Lab.close_local() }
+    let tickets = std.text.from_utf8_slice(secrets.view_of()) ?? return 1
+    let hello = success(Endpoint { host: name.clone(), session: 1, port, tickets })
+    if send(first, hello) != 0 { return 1 }
+    let binary: i32 = if route is .Socket { 0 } else { 1 }
+    if Lab.accept_local(origin.view_of(), origin.len().to_u32(), binary) == 0 { return 2 }
+    serve_strings(route, handle)
+}
+
+// Avoid allocating a decode buffer for text that cannot be standard Base64.
+priv fn could_pack(text: str) -> bool {
+    if text.is_empty() || text.len() % 4 != 0 { return false }
+    let c = text.byte(0)
+    std.text.is_ascii_alnum(c) || c == 43 || c == 47
+}
+
+// The request is fully owned by the handler. Build the reply in one reusable
+// buffer and send only its filled prefix, even after a failed Base64 decode.
+priv fn encode_text_reply(mut out: std.bytes.Bytes, q: Request, text: str, packed: bool) -> u64 {
+    let start: u64 = if packed { 1 } else { 0 }
+    let key = start + q.id.len() + 1
+    let body = key + q.idempotency_key.len() + 1
+    if packed {
+        let flags = out.slice_mut(0,1)
+        flags[0] = 0
+    }
+    out.copy_from_str(start, q.id, 0, q.id.len())
+    out.copy_from_str(key-1, " ", 0, 1)
+    out.copy_from_str(key, q.idempotency_key, 0, q.idempotency_key.len())
+    out.copy_from_str(body-1, " ", 0, 1)
+    if packed && could_pack(text) {
+        let limit = out.len()
+        let decoded = try std.enc.base64_decode_into(text, .Standard, mut out.slice_mut(body, limit))
+        if decoded is .Ok(n) {
+            let flags = out.slice_mut(0,1)
+            flags[0] = 1
+            return body+n
+        }
+    }
+    out.copy_from_str(body, text, 0, text.len())
+    body+text.len()
+}
+
+priv fn serve_strings(route: Route, handle: Request -> Reply from { handle }) -> u8 needs { Lab } {
+    let from_native = route is .Native || route is .Split
+    let to_native = route is .Native || route is .Reverse
+    let packed = route is .Bytes
+    let limit: u64 = if from_native { 2*131072 + 197 } else { 131072 + 196 }
+    let start: u64 = if from_native || packed { 1 } else { 0 }
+    let data = Vec.filled<u8>(limit, 0)
+    let out = std.bytes.Bytes.with_capacity(limit)
+    out.resize(limit, 0)
+    loop {
+        if PROFILE { Lab.mark(0) }
+        let used = if from_native { Lab.read_native(mut data.items.slice_mut(0, limit), limit.to_u32()) }
+            else { Lab.read_local(mut data.items.slice_mut(0, limit), limit.to_u32()) }
+        if PROFILE { Lab.mark(1) }
+        if used == 0 { return 0 }
+        if used < 0 || used.to_u64() > limit || (packed && data[0] > 1) { return 2 }
+        let end = if from_native { used.to_u64()+1 } else { used.to_u64() }
+        if end <= start || end > limit { return 2 }
+        let .Some(q) = decode_socket(data.view_of()[start..end], packed && data[0] == 1) else { return 2 }
+        if PROFILE { Lab.mark(2) }
+        let r = handle(q)
+        if PROFILE { Lab.mark(3) }
+        let .Some(text) = output_text(r) else { return 2 }
+        if PROFILE { Lab.mark(4) }
+        let size = encode_text_reply(mut out, q, text, packed)
+        if PROFILE { Lab.mark(5) }
+        let frame = out.view_of()[0..size]
+        let ok = if to_native { Lab.write_native(frame, size.to_u32()) }
+            else { Lab.write_local(frame, size.to_u32()) }
+        if PROFILE { Lab.mark(6) }
+        if ok == 0 { return 1 }
+    }
+}

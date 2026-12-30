@@ -1,0 +1,25 @@
+{
+  "name": "bloodbridge-workspace",
+  "private": true,
+  "type": "module",
+  "version": "0.8.0",
+  "scripts": {
+    "build": "pwsh -NoProfile -File ./build.ps1",
+    "test": "pwsh -NoProfile -File ./test.ps1",
+    "build:sdk": "pwsh -NoProfile -File ./tools/build-sdk.ps1",
+    "build:preview": "pwsh -NoProfile -File ./tools/build-preview.ps1",
+    "test:preview": "node --test research/dual-port/connection.test.mjs research/dual-port/suites.test.mjs && node research/dual-port/check.mjs && node research/dual-port/boundaries.mjs",
+    "test:sdk": "node tests/sdk.mjs",
+    "test:upgrade": "node tests/upgrade.mjs",
+    "test:soak": "node tests/soak.mjs",
+    "test:browsers": "node tests/sdk.mjs --browser chrome,chromium,edge,brave,firefox",
+    "test:browser": "node tests/browser.mjs",
+    "benchmark": "node tests/benchmark.mjs",
+    "benchmark:compare": "node tests/compare.mjs",
+    "benchmark:ports": "node tests/benchmark.mjs --ports"
+  },
+  "devDependencies": {
+    "playwright": "1.61.1",
+    "typescript": "5.9.3"
+  }
+}

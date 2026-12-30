@@ -1,0 +1,41 @@
+namespace desktop
+
+@derive(std.Json)
+priv struct Clip { title: str }
+
+@derive(std.Json)
+priv struct Saved { path: str }
+
+priv fn save(root: str, key: str, title: str) -> bridge.Reply needs { std.sys.Fs } {
+    let .Some(dir) = bridge.reserve_output(root, key) else {
+        return bridge.failure("output_unavailable", "Check the output folder and whether this key has already been used")
+    }
+    let path = "$dir\\clip.txt"
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(title)) ?? return bridge.storage_error()
+    bridge.success(Saved { path })
+}
+
+// Replace this example with your app's own operations.
+priv fn dispatch(q: bridge.Request) -> bridge.Reply needs { std.sys.Env, std.sys.Fs } {
+    // Keep this side-effect-free operation so the CLI can test either browser protocol.
+    if q.op == "ping" {
+        if q.payload.len() != 0 { return bridge.failure("bad_payload", "Expected an empty object") }
+        let host = identity()
+        return bridge.ping(host.name)
+    }
+    if q.op != "clip.save" { return bridge.failure("unknown_op", "Unknown operation") }
+    let .Some(clip) = bridge.decode_payload<Clip>(q) else {
+        return bridge.failure("bad_payload", "Expected a title")
+    }
+    if q.payload.len() != 1 || clip.title.trim().is_empty() || clip.title.len() > 8192 {
+        return bridge.failure("bad_payload", "Expected one title up to 8 KiB")
+    }
+    let root = bridge.data_dir(APP_ID)
+    bridge.record(root, q) { _ => save(root, q.idempotency_key, clip.title) }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, bridge.Pipe } {
+        bridge.serve_app(identity(), APP_ID) { q => dispatch(q) }
+    }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@bloodbridge/client",
+  "version": "0.8.0",
+  "description": "Typed BloodBridge native messaging client for browser extensions",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./recovery": {
+      "types": "./recovery.d.ts",
+      "default": "./recovery.js"
+    }
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "files": ["index.js", "index.d.ts", "recovery.js", "recovery.d.ts"],
+  "sideEffects": false,
+  "scripts": {
+    "test": "node --test test/client.test.js test/session.test.js && npm run test:types",
+    "test:types": "tsc --noEmit --strict --module nodenext --target es2022 test/types.mts test/types.cts"
+  }
+}

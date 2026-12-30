@@ -1,0 +1,64 @@
+namespace notes
+
+@derive(std.Json)
+priv struct Id { id: str }
+@derive(std.Json)
+priv struct Note { id: str, text: str }
+@derive(std.Json)
+priv struct Listing { ids: Vec<str> }
+
+priv fn note_path(root: str, id: str) -> str {
+    std.path.join(root, "n-$id.txt")
+}
+
+priv fn list_notes(root: str) -> bridge.Reply needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(root) ?? return bridge.storage_error()
+    let ids: Vec<str> = []
+    for item in entries {
+        let name = item.name
+        if item.kind == .File && name.starts_with("n-") && name.ends_with(".txt") && name.len() > 6 {
+            let id = name[2..name.len()-4].clone()
+            if bridge.token(id) { ids.push(id) }
+        }
+    }
+    ids.sort()
+    bridge.success(Listing { ids })
+}
+
+priv fn change(root: str, id: str, text: str, save: bool) -> bridge.Reply needs { std.sys.Fs } {
+    let path = note_path(root, id)
+    if save {
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? return bridge.storage_error()
+    } else {
+        if bridge.read_small(path).is_none() { return bridge.failure("missing", "No such note") }
+        std.sys.Fs.remove(path) ?? return bridge.storage_error()
+    }
+    bridge.success(Id { id: id.clone() })
+}
+
+priv fn respond(q: bridge.Request) -> bridge.Reply needs { std.sys.Env, std.sys.Fs } {
+    if (q.op == "ping" || q.op == "note.list") && q.payload.len() != 0 {
+        return bridge.failure("bad_payload", "Expected an empty object")
+    }
+    if q.op == "ping" { return bridge.ping("org.bloodbridge.notes") }
+    let root = bridge.data_dir("notes")
+    if root.is_empty() { return bridge.storage_error() }
+    if q.op == "note.list" { return list_notes(root) }
+    let save = q.op == "note.save"
+    if !save && q.op != "note.delete" && q.op != "note.get" {
+        return bridge.failure("unknown_op", "Unknown notes operation")
+    }
+    let id = if save { q.idempotency_key.clone() } else { bridge.only_string(q, "id") }
+    if !bridge.token(id) { return bridge.failure("bad_payload", "Invalid note ID") }
+    if q.op == "note.get" {
+        let .Some(text) = bridge.read_small(note_path(root, id)) else {
+            return bridge.failure("missing", "No such note")
+        }
+        return bridge.success(Note { id, text })
+    }
+    let text = bridge.only_string(q, "text")
+    if save && (text.trim().is_empty() || text.len() > 65536) {
+        return bridge.failure("bad_payload", "Enter a note up to 64 KiB")
+    }
+    bridge.record(root, q) { _ => change(root, id, text, save) }
+}

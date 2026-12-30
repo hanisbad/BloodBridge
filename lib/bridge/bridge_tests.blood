@@ -1,0 +1,142 @@
+namespace bridge
+
+test "reject oversized, truncated or empty frames" {
+    assert frame_length([0u8, 0, 0, 0]) == 0
+    assert frame_length([255u8, 1, 0, 0]) == 511
+    assert frame_length([0u8, 0, 64, 0]) == MAX_REQUEST
+    assert frame_length([1u8, 0, 64, 0]) == 0
+    assert frame_length([1u8, 0, 0, 1]) == 0
+    assert frame_length([7u8, 0, 0]) == 0
+}
+
+test "callers are exact, not prefix matches" {
+    let host = Host { name: "org.sample", chromium: "abc", firefox: "a@b" }
+    assert allowed(host, ["chrome-extension://abc/", "--parent-window=0"])
+    assert !allowed(host, ["chrome-extension://abc/x"])
+    assert !allowed(host, ["chrome-extension://abc/", "--parent-window=x"])
+    assert allowed(host, ["C:\\dir\\org.sample.json", "a@b"])
+    assert allowed(host, ["C:\\dir\\ORG.SAMPLE.JSON", "a@b"])
+    assert !allowed(host, ["C:\\dir\\ORG.SAMPLE.JSON", "A@B"])
+    assert !allowed(host, ["C:\\dir\\org.sample.json", "x@b"])
+    assert !allowed(host, ["C:\\dir\\evilorg.sample.json", "a@b"])
+    assert !allowed(host, [])
+}
+
+test "a second store ID must be explicitly allowed" {
+    let host = Host { name: "org.sample", chromium: "abc", edge: "def", firefox: "a@b" }
+    assert allowed(host, ["chrome-extension://abc/"])
+    assert allowed(host, ["chrome-extension://def/", "--parent-window=100"])
+    assert !allowed(host, ["chrome-extension://xyz/"])
+    assert !allowed(host, ["chrome-extension://def/x"])
+    assert !allowed(host, ["chrome-extension://def/", "--parent-window="])
+    let one = Host { name: "org.sample", chromium: "abc", firefox: "a@b" }
+    assert !allowed(one, ["chrome-extension://def/"])
+    assert !allowed(one, ["chrome-extension:///"])
+}
+
+@derive(std.Json)
+priv struct Item { title: str, count: u64 }
+
+test "typed application payloads" {
+    let json = "{\"v\":1,\"id\":\"a\",\"op\":\"item.put\",\"idempotency_key\":\"x\",\"payload\":{\"title\":\"A\",\"count\":3}}"
+    let .Some(q) = parse(std.bytes.of_str(json)) else {
+        assert false
+        return
+    }
+    let .Some(item) = decode_payload<Item>(q) else {
+        assert false
+        return
+    }
+    assert item.title == "A" && item.count == 3
+    q.payload = .Null
+    assert decode_payload<Item>(q).is_none()
+}
+
+test "keys cannot be paths or aliases" {
+    assert token("a12_b-c")
+    for s in ["", "ABC", "../x", "x\\y", "a.", ".\\", "a:b", "a b", "é"] { assert !token(s) }
+}
+
+test "parse validated object and preserve escaped strings" {
+    let json = "{\"v\":1,\"id\":\"t\",\"op\":\"note.save\",\"idempotency_key\":\"k\",\"payload\":{\"text\":\"hi\\nthere\"}}"
+    let .Some(q) = parse(std.bytes.of_str(json)) else {
+        assert false
+        return
+    }
+    assert only_string(q, "text") == "hi\nthere"
+    assert only_string(q, "url").is_empty()
+    assert parse(std.bytes.of_str(json.replace("\"v\":1", "\"v\":2"))).is_none()
+    assert parse(std.bytes.of_str(json.replace("\"k\"", "\"..\""))).is_none()
+    assert parse(std.bytes.of_str("{}")).is_none()
+    let err = encode_reply(q, failure("bad_payload", "quotes: \""))
+    let obj = std.json.Value.parse(err) ?? .Null
+    assert obj.is_object()
+}
+
+test "validate a complete batch with independent IDs before dispatch" {
+    let first = "{\"v\":1,\"id\":\"a\",\"op\":\"ping\",\"idempotency_key\":\"key\",\"payload\":{}}"
+    let second = first.replace("\"a\"", "\"b\"")
+    let .Some(group) = parse_batch(std.bytes.of_str("[$first,$second]")) else {
+        assert false
+        return
+    }
+    assert group.len() == 2
+    assert group[0].id == "a" && group[1].id == "b"
+    assert group[0].idempotency_key == group[1].idempotency_key
+    assert parse_batch(std.bytes.of_str("[]")).is_none()
+    assert parse_batch(std.bytes.of_str("[$first,$first]")).is_none()
+    let invalid = second.replace("ping", "bridge.session")
+    assert parse_batch(std.bytes.of_str("[$first,$invalid]")).is_none()
+    let broken = second.replace("\"key\"", "\"..\"")
+    assert parse_batch(std.bytes.of_str("[$first,$broken]")).is_none()
+}
+
+test "compact batches validate all IDs before dispatch and preserve the keys" {
+    let .Some(items) = empty_calls(["empty","peek","a","b"]) else {
+        assert false
+        return
+    }
+    assert items.len() == 2
+    assert items[1].op == "peek" && items[1].v == 1 && items[1].payload.is_object()
+    assert items[1].id == "b" && items[1].idempotency_key == "b"
+    assert empty_calls(["empty","peek","a","a"]).is_none()
+    assert empty_calls(["empty","peek","a",".."]).is_none()
+    assert empty_calls(["empty","bridge.session","a","b"]).is_none()
+    assert empty_calls(["empty","peek","a"]).is_none()
+}
+
+test "repeat envelopes enforce expansion and parse one normal request" {
+    let head = "{\"v\":1,\"id\":\"id\",\"op\":\"store\",\"idempotency_key\":\"key\",\"payload\":{\"s\":\""
+    let tail = "\"}}"
+    let .Some(q) = unpack_request(["repeat","5000",head.clone(),"Ω🩸",tail.clone()]) else {
+        assert false
+        return
+    }
+    assert q.id == "id" && q.idempotency_key == "key" && only_string(q,"s") == std.text.repeat("Ω🩸",5000)
+    for bad in ["0","1","-1","5.0","9999999","1048576","1e5",""] {
+        assert unpack_request(["repeat",bad.clone(),head.clone(),"Ω🩸",tail.clone()]).is_none()
+    }
+    assert unpack_request(["repeat","100",head.clone(),"",tail.clone()]).is_none()
+    assert unpack_request(["repeat","100","[","0","]"]).is_none()
+    assert unpack_request(["repeat","100",head.replace("key\"","..\""),"x",tail]).is_none()
+}
+
+test "reply packing preserves arbitrary prefix, suffix, escapes and UTF-8 boundaries" {
+    for unit in ["x","🩸","AΩ\\\"","日本語","abcde"] {
+        let raw = std.text.repeat("a", 613)
+        raw.push(std.text.repeat(unit, 20001))
+        raw.push("tail")
+        let .Some(packet) = pack_reply(raw) else {
+            assert false
+            return
+        }
+        let parts = std.json.decode<Vec<str>>(packet) ?? []
+        assert parts.len() == 5 && parts[0] == "repeat"
+        let n = std.num.parse_u64(parts[1]) ?? 0
+        let decoded = parts[2].clone()
+        decoded.push(std.text.repeat(parts[3], n))
+        decoded.push(parts[4])
+        assert decoded == raw
+    }
+    assert pack_reply("small").is_none()
+}

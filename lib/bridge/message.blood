@@ -1,0 +1,83 @@
+namespace bridge
+
+@derive(std.Json)
+pub struct Request {
+    pub v: u64
+    pub id: str
+    pub op: str
+    pub idempotency_key: str
+    pub payload: std.json.Value
+}
+
+pub fn token(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !(std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) || b == 45 || b == 95) { return false }
+    }
+    true
+}
+
+pub fn parse(bytes: [u8]) -> Option<Request> {
+    if bytes.len() > MAX_REQUEST { return .None }
+    let q = std.json.decode_bytes<Request>(bytes) ?? return .None
+    if !valid_request(q) { return .None }
+    .Some(q)
+}
+
+priv fn valid_request(q: Request) -> bool {
+    q.v == 1 && token(q.id) && token(q.idempotency_key) && q.payload.is_object() &&
+        !q.op.is_empty() && q.op.len() <= 64
+}
+
+// Validate the whole group before running even its first handler. Ordinary
+// per-operation errors are still returned to their respective callers.
+priv fn parse_batch(bytes: [u8]) -> Option<Vec<Request>> {
+    if bytes.len() > 262144 { return .None }
+    let items = std.json.decode_bytes<Vec<Request>>(bytes) ?? return .None
+    if items.is_empty() || items.len() > MAX_BATCH { return .None }
+    for i in 0..items.len() {
+        if !valid_request(items[i]) || items[i].op == "bridge.session" { return .None }
+        for j in 0..i {
+            if items[i].id == items[j].id { return .None }
+        }
+    }
+    .Some(items)
+}
+
+// Decode the payload into the app's own @derive(std.Json) type.
+// Validate domain limits and unexpected fields in the operation handler.
+pub fn decode_payload<T: std.Json>(q: Request) -> Option<T> {
+    .Some(std.json.decode<T>(q.payload.encode()) ?? return .None)
+}
+
+// Examples accept one specific string field, never paths or options bags.
+pub fn only_string(q: Request, key: str) -> str {
+    if q.payload.len() != 1 { return "" }
+    let field = q.payload.get(key) ?? return ""
+    field.as_str() ?? ""
+}
+
+@derive(std.Json)
+pub struct Problem { pub code: str = "", pub message: str = "" }
+
+@derive(std.Json)
+pub struct Reply {
+    pub ok: bool
+    pub data: std.json.Value
+    pub error: Problem = Problem {}
+    pub replayed: bool = false
+}
+
+pub fn success<T: std.Json>(data: T) -> Reply {
+    let value = std.json.Value.parse(std.json.encode(data)) ?? return failure("internal", "Invalid result")
+    Reply { ok: true, data: value }
+}
+
+pub fn failure(code: str, message: str) -> Reply {
+    Reply { ok: false, data: std.json.Value.parse("{}") ?? .Null, error: Problem { code: code.clone(), message: message.clone() } }
+}
+
+priv fn encode_reply(q: Request, r: Reply) -> str {
+    "{\"v\":1,\"id\":\"${q.id}\",\"ok\":${r.ok},\"replayed\":${r.replayed},\"receipt\":{\"key\":\"${q.idempotency_key}\"},\"data\":${r.data.encode()},\"error\":${std.json.encode(r.error)}}"
+}

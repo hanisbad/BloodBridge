@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.blood/
+*.obj
+*.exe
+*.pdb
+*.log
+*.tgz
+__pycache__/
+.test/
+research/dual-port/*-[0-9]*.json

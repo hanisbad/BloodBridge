@@ -1,0 +1,67 @@
+namespace demo
+
+@derive(std.Json)
+priv struct Saved { path: str, sha256: str }
+
+@derive(std.Json)
+priv struct Generation { model: str, prompt: str, stream: bool = false }
+
+@derive(std.Json)
+priv struct Completion { response: str, done: bool }
+
+@derive(std.Json)
+priv struct Text { text: str }
+
+priv fn complete(prompt: str) -> bridge.Reply needs { Desktop, std.sys.Env } {
+    if prompt.trim().is_empty() || prompt.len() > 16384 {
+        return bridge.failure("bad_payload", "Enter a prompt up to 16 KiB")
+    }
+    let model = std.sys.Env.var("BLOODBRIDGE_MODEL") ?? "llama3.2:1b"
+    let body = std.bytes.of_str(std.json.encode(Generation { model: model.clone(), prompt: prompt.clone() }))
+    let buf = Vec.filled<u8>(524288, 0)
+    let n = Desktop.ollama(body.view_of(), body.len().to_u32(), mut buf.items.slice_mut(0, buf.len()), 524288)
+    if n <= 0 { return bridge.failure("ai_unavailable", "Start local Ollama and check model $model") }
+    let result = std.json.decode_bytes<Completion>(buf.view_of()[0..n.to_u64()]) ??
+        return bridge.failure("ai_response", "Invalid Ollama reply")
+    if !result.done { return bridge.failure("ai_response", "Incomplete Ollama reply") }
+    bridge.success(Text { text: result.response })
+}
+
+priv fn save_file(path: str, value: str, png: bool) -> bridge.Reply needs { Desktop, std.sys.Fs } {
+    let dest = std.bytes.of_str(path)
+    let data = std.bytes.of_str(value)
+    let code = if png {
+        Desktop.png(data.view_of(), data.len().to_u32(), dest.view_of(), dest.len().to_u32())
+    } else {
+        Desktop.download(data.view_of(), data.len().to_u32(), dest.view_of(), dest.len().to_u32())
+    }
+    if code == -1 { return bridge.failure("bad_payload", if png { "Invalid PNG" } else { "Expected an HTTP or HTTPS URL" }) }
+    if code == -2 { return bridge.failure("dm_missing", "Set BLOODBRIDGE_DM or place BloodDM.exe beside the host") }
+    if code == -3 { return bridge.failure("download_timeout", "BloodDM exceeded two minutes") }
+    if code != 1 { return bridge.failure("save_failed", "Could not save the file") }
+    let fd = std.sys.Fs.open(path, .Read) ?? return bridge.storage_error()
+    defer std.sys.Fs.close_quiet(move fd)
+    let hash = std.crypto.Sha256.new()
+    let buf = std.bytes.Bytes.with_capacity(65536)
+    loop {
+        buf.clear()
+        let n = std.sys.Fs.read_some(fd, mut buf) ?? return bridge.storage_error()
+        if n == 0 { break }
+        hash.update(buf.view_of())
+    }
+    bridge.success(Saved { path: path.clone(), sha256: std.enc.hex_32(hash.finish()) })
+}
+
+priv fn respond(q: bridge.Request) -> bridge.Reply needs { Desktop, std.sys.Env, std.sys.Fs } {
+    if q.op == "ping" && q.payload.len() != 0 { return bridge.failure("bad_payload", "Expected an empty object") }
+    if q.op == "ping" { return bridge.ping("org.bloodbridge.demo") }
+    if q.op == "ai.complete" { return complete(bridge.only_string(q, "prompt")) }
+    let png = q.op == "screenshot.save"
+    if !png && q.op != "download.start" { return bridge.failure("unknown_op", "Unknown demo operation") }
+    let value = bridge.only_string(q, if png { "png" } else { "url" })
+    if value.is_empty() { return bridge.failure("bad_payload", "Expected exactly one nonempty string") }
+    bridge.record(bridge.data_dir("demo"), q) { ticket =>
+        let name = if png { "capture.png" } else { "download.bin" }
+        save_file("${ticket.dir}\\$name", value, png)
+    }
+}

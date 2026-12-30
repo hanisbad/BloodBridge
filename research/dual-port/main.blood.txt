@@ -1,0 +1,20 @@
+namespace desktop
+
+priv fn dispatch(q: bridge.Request) -> bridge.Reply {
+    if q.op == "ping" { return bridge.ping(identity().name) }
+    if q.op == "lab.echo" { return bridge.Reply { ok: true, data: q.payload.clone() } }
+    if q.op != "lab.change" { return bridge.failure("unknown_op", "Unknown operation") }
+    let value = bridge.only_string(q, "text")
+    if value.len() != 65536 || !value.is_char_boundary(1) { return bridge.failure("invalid", "Bad text") }
+    let data = std.json.object()
+    let result = value[1..value.len()].clone()
+    result.push(value[0..1])
+    data.push("text", .Str { value: result })
+    bridge.Reply { ok: true, data: data.finish() }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, bridge.Pipe, bridge.Lab } {
+        bridge.serve_lab(identity()) { q => dispatch(q) }
+    }
+}

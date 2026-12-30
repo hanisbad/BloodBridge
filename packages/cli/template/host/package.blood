@@ -1,0 +1,9 @@
+Package {
+    name: "desktop"
+    entry: "desktop.main"
+    deps: [Dep { name: "bridge", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: []
+        windows: Link { ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"] }
+    }
+}

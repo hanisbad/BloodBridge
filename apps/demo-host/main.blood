@@ -1,0 +1,14 @@
+namespace demo
+
+priv extern service Desktop {
+    fn download(@ptr url: [u8], n: u32, @ptr dest: [u8], len: u32) -> i32 = "bb_download"
+    fn png(@ptr encoded: [u8], n: u32, @ptr dest: [u8], len: u32) -> i32 = "bb_png"
+    fn ollama(@ptr body: [u8], n: u32, @ptr mut out: [u8], cap: u32) -> i32 = "bb_ollama"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, bridge.Pipe, Desktop } {
+        let host = bridge.Host { name: "org.bloodbridge.demo", chromium: "pakgiphfblacdgimaojhdbmedbojejmb", firefox: "bloodbridge@example.invalid" }
+        bridge.serve_app(host, "demo") { q => respond(q) }
+    }
+}

@@ -1,0 +1,12 @@
+Package {
+    name: "bridge"
+    version: "0.8.0"
+    ffi: Ffi {
+        symbols: ["GetStdHandle", "ReadFile", "WriteFile", "bb_open", "bb_close", "bb_accept",
+            "bb_read", "bb_send", "bb_native_read", "bb_native_write", "bb_mark"]
+        windows: Link {
+            c_sources: ["loopback.c", "native.c", "profile.c"]
+            libs: ["kernel32", "ws2_32", "websocket", "bcrypt"]
+        }
+    }
+}
